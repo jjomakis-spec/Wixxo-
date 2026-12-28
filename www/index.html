@@ -5,7 +5,7 @@
 <style>
 :root{--bg:#fbfaff;--fg:#1d1430;--card:#fff;--line:#e4def2;--a:#6a2cf5;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#140e22;--fg:#f1ecfc;--card:#1f1733;--line:#352a52;--a:#a986ff}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui;padding:env(safe-area-inset-top) 0 80px}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui;padding:env(safe-area-inset-top) 0 80px}
 header{padding:12px 16px;font:italic 900 28px system-ui;color:var(--a)}
 main{max-width:600px;margin:auto}article,.box{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px}
 img,video{width:100%;border-radius:8px}
@@ -22,6 +22,8 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-ar
 const URL_='https://jugtysnxquqiepfavnzc.supabase.co', KEY='sb_publishable_CJ8X1-xK6N4Ulk7hY7kTWg_jz34dQUb';
 const db=supabase.createClient(URL_,KEY);
 let me, chat=null;
+const fail=e=>{const d=document.createElement('div');d.className='box';d.style.color='#ff6b6b';d.textContent='Σφάλμα: '+(e&&(e.message||e));document.getElementById('m').prepend(d)};
+addEventListener('error',e=>fail(e.message));addEventListener('unhandledrejection',e=>fail(e.reason));
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const ok=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
@@ -33,7 +35,7 @@ function login(){$('n').hidden=true;show(`<div class="box"><input id="u" placeho
 async function auth(up){const c={email:$('e').value,password:$('p').value};
  if(up)c.options={data:{username:$('u').value.trim().toLowerCase()}};
  ok(await db.auth[up?'signUp':'signInWithPassword'](c));start()}
-async function start(){const s=ok(await db.auth.getSession()).session;if(!s)return login();me=s.user.id;$('n').hidden=false;feed()}
+async function start(){const s=ok(await db.auth.getSession()).session;if(!s)return login();me=s.user.id;$('n').hidden=false;show('<div class="box">Φόρτωση…</div>');await feed()}
 
 const card=p=>{const liked=p.likes.some(l=>l.user_id===me);return `<article>
 <b>@${esc(p.profiles.username)}${p.profiles.is_bot?' · AI':''}</b><p>${esc(p.body)}</p>
