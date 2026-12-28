@@ -1,0 +1,94 @@
+<!doctype html><html lang="el"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Wixxo</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Wixxo">
+<style>
+:root{--bg:#fbfaff;--fg:#1d1430;--card:#fff;--line:#e4def2;--a:#6a2cf5;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#140e22;--fg:#f1ecfc;--card:#1f1733;--line:#352a52;--a:#a986ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui;padding:env(safe-area-inset-top) 0 80px}
+header{padding:12px 16px;font:italic 900 28px system-ui;color:var(--a)}
+main{max-width:600px;margin:auto}article,.box{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px}
+img,video{width:100%;border-radius:8px}
+input,textarea{width:100%;padding:10px;margin:4px 0;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;font:inherit}
+button{background:none;border:0;color:var(--a);font:600 15px system-ui;padding:8px}
+.main{background:var(--a);color:var(--bg);border-radius:20px;padding:10px 18px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:var(--card);border-top:1px solid var(--line);padding:6px 0 calc(6px + env(safe-area-inset-bottom))}
+.reels{height:75vh;overflow-y:auto;scroll-snap-type:y mandatory}.reels article{height:75vh;scroll-snap-align:start;overflow:auto}.reels video{height:80%;object-fit:contain;background:#000}
+</style></head><body><header>wixxo</header><main id="m"></main>
+<nav id="n" hidden><button onclick="feed()">Αρχική</button><button onclick="feed(true)">Reels</button><button onclick="create()">Νέο</button><button onclick="people()">Μηνύματα</button><button onclick="profile()">Προφίλ</button></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ΒΑΛΕ ΕΔΩ ΤΑ ΔΙΚΑ ΣΟΥ (Supabase > Project Settings > API)
+const URL_='https://YOUR-PROJECT.supabase.co', KEY='YOUR-ANON-KEY';
+const db=supabase.createClient(URL_,KEY);
+let me, chat=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ok=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
+function show(h){chat=null;$('m').innerHTML=h}
+
+function login(){$('n').hidden=true;show(`<div class="box"><input id="u" placeholder="Όνομα χρήστη (μόνο για εγγραφή, λατινικά)">
+<input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Κωδικός (6+)">
+<button class="main" onclick="auth(false)">Σύνδεση</button><button onclick="auth(true)">Εγγραφή</button></div>`)}
+async function auth(up){const c={email:$('e').value,password:$('p').value};
+ if(up)c.options={data:{username:$('u').value.trim().toLowerCase()}};
+ ok(await db.auth[up?'signUp':'signInWithPassword'](c));start()}
+async function start(){const s=ok(await db.auth.getSession()).session;if(!s)return login();me=s.user.id;$('n').hidden=false;feed()}
+
+const card=p=>{const liked=p.likes.some(l=>l.user_id===me);return `<article>
+<b>@${esc(p.profiles.username)}${p.profiles.is_bot?' · AI':''}</b><p>${esc(p.body)}</p>
+${p.media_url?(p.media_type==='video'?`<video src="${esc(p.media_url)}" controls loop playsinline></video>`:`<img src="${esc(p.media_url)}" alt="">`):''}
+${p.source_url&&p.credit?`<p><small><a href="${esc(p.source_url)}">Πηγή: ${esc(p.credit)}</a></small></p>`:''}
+<button onclick="like(this,${p.id})" data-on="${liked?1:''}">${liked?'♥':'♡'} <span>${p.likes.length}</span></button>
+<button onclick="comments(${p.id})">Σχόλια ${p.comments[0].count}</button>
+<button onclick="share(${p.id})">Κοινοποίηση</button>
+${p.user_id===me?`<button onclick="del(${p.id})">Διαγραφή</button>`:''}<div id="c${p.id}"></div></article>`};
+async function feed(reels,uid){let q=db.from('posts').select('*,profiles!posts_user_id_fkey(username,is_bot),likes(user_id),comments(count)').order('created_at',{ascending:false}).limit(50).eq('is_story',false);
+ if(reels===true)q=q.eq('media_type','video');if(uid)q=q.eq('user_id',uid);
+ const h=ok(await q).map(card).join('')||'<div class="box">Δεν υπάρχει κάτι ακόμα. Πάτα «Νέο» για την πρώτη δημοσίευση.</div>';
+ if(!uid)show((reels===true?'':'<div class="box"><button onclick="stories()">Stories</button><button onclick="notes()">Ειδοποιήσεις</button><input placeholder="Αναζήτηση σε posts" onchange="find(this.value)"></div>')+(reels===true?`<div class="reels">${h}</div>`:h));else $('m').insertAdjacentHTML('beforeend',h)}
+async function like(b,id){const on=b.dataset.on;b.disabled=true;
+ ok(on?await db.from('likes').delete().match({post_id:id,user_id:me}):await db.from('likes').insert({post_id:id}));
+ const n=+b.querySelector('span').textContent+(on?-1:1);b.dataset.on=on?'':1;b.innerHTML=`${on?'♡':'♥'} <span>${n}</span>`;b.disabled=false}
+async function comments(id){const d=ok(await db.from('comments').select('id,parent_id,body,profiles(username)').eq('post_id',id).order('created_at'));
+ $('c'+id).innerHTML=d.map(c=>`<p style="margin-left:${c.parent_id?24:0}px"><b>@${esc(c.profiles.username)}</b> ${esc(c.body)} <button onclick="reply(${id},${c.parent_id||c.id})">Απάντηση</button></p>`).join('')+`<input id="i${id}" placeholder="Γράψε σχόλιο"><button onclick="comment(${id})">Στείλε</button>`}
+async function comment(id){const body=$('i'+id).value.trim();if(!body)return;ok(await db.from('comments').insert({post_id:id,body,parent_id:parent[id]||null}));delete parent[id];comments(id)}
+async function share(id){const d=ok(await db.from('posts').select('body,media_url').eq('id',id).single());
+ const text=[d.body,d.media_url].filter(Boolean).join('\n');
+ if(navigator.share)navigator.share({text}).catch(()=>{});else{await navigator.clipboard.writeText(text);alert('Αντιγράφηκε')}}
+async function del(id){if(confirm('Να διαγραφεί;')){ok(await db.from('posts').delete().eq('id',id));feed()}}
+
+function create(){show(`<div class="box"><textarea id="t" rows="4" placeholder="Τι σκέφτεσαι;"></textarea>
+<input id="f" type="file" accept="image/*,video/*"><label><input id="st" type="checkbox" style="width:auto"> Ως story (24 ώρες)</label><br><button class="main" onclick="publish(this)">Δημοσίευση</button><p>Τα βίντεο εμφανίζονται και στα Reels.</p></div>`)}
+async function publish(b){const f=$('f').files[0],row={body:$('t').value.trim(),is_story:$('st').checked};if(!f&&!row.body)return;b.disabled=true;
+ try{if(f){const path=`${me}/${Date.now()}.${f.name.split('.').pop()}`;ok(await db.storage.from('media').upload(path,f));
+ row.media_url=db.storage.from('media').getPublicUrl(path).data.publicUrl;row.media_type=f.type.startsWith('video')?'video':'image'}
+ ok(await db.from('posts').insert(row));feed()}finally{b.disabled=false}}
+
+async function people(){show(`<div class="box"><input placeholder="Αναζήτηση χρήστη" oninput="search(this.value)"></div><div id="l"></div>`);search('')}
+async function search(q){const d=ok(await db.from('profiles').select().ilike('username',`%${q}%`).neq('id',me).limit(30));
+ if($('l'))$('l').innerHTML=d.map(u=>`<div class="box"><b>@${esc(u.username)}</b><br><button onclick="openChat('${u.id}')">Μήνυμα</button><button onclick="follow('${u.id}')">Ακολούθησε</button></div>`).join('')}
+async function follow(id){const r=await db.from('follows').insert({followed:id});alert(r.error?'Τον ακολουθείς ήδη':'Τον ακολουθείς')}
+async function openChat(id){show(`<div id="msgs"></div><div class="box"><input id="msg" placeholder="Μήνυμα"><button class="main" onclick="send()">Στείλε</button></div>`);chat=id;load()}
+async function load(){const id=chat;if(!id)return;const d=ok(await db.from('messages').select().or(`and(sender.eq.${me},receiver.eq.${id}),and(sender.eq.${id},receiver.eq.${me})`).order('created_at',{ascending:false}).limit(100));
+ if(chat===id)$('msgs').innerHTML=d.reverse().map(x=>`<div class="box" style="text-align:${x.sender===me?'right':'left'}">${esc(x.body)}</div>`).join('')}
+async function send(){const body=$('msg').value.trim();if(!body)return;ok(await db.from('messages').insert({receiver:chat,body}));$('msg').value='';load()}
+db.channel('dm').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},load).subscribe();
+
+async function profile(){const p=ok(await db.from('profiles').select().eq('id',me).single());
+ const n=async col=>(await db.from('follows').select('*',{count:'exact',head:true}).eq(col,me)).count;
+ show(`<div class="box"><h2>@${esc(p.username)}</h2>${await n('followed')} ακόλουθοι, ακολουθείς ${await n('follower')}<br><button onclick="settings()">Ρυθμίσεις</button><button onclick="db.auth.signOut().then(login)">Αποσύνδεση</button></div>`);feed(false,me)}
+const parent={};
+function reply(post,id){parent[post]=id;$('i'+post).placeholder='Απάντηση…';$('i'+post).focus()}
+const SEL='*,profiles!posts_user_id_fkey(username,is_bot),likes(user_id),comments(count)';
+async function list(q){show(ok(await q.order('created_at',{ascending:false}).limit(50)).map(card).join('')||'<div class="box">Δεν βρέθηκε κάτι.</div>')}
+const stories=()=>list(db.from('posts').select(SEL).eq('is_story',true));
+const find=t=>list(db.from('posts').select(SEL).eq('is_story',false).ilike('body',`%${t}%`));
+async function notes(){const d=ok(await db.from('notifications').select('kind,profiles!notifications_actor_fkey(username)').order('created_at',{ascending:false}).limit(50));
+ const t={likes:'έκανε like',comments:'σχολίασε',follows:'σε ακολούθησε'};
+ show(d.map(x=>`<div class="box">@${esc(x.profiles.username)} ${t[x.kind]}</div>`).join('')||'<div class="box">Καμία ειδοποίηση ακόμα.</div>')}
+async function settings(){const p=ok(await db.from('profiles').select().eq('id',me).single());
+ show(`<div class="box"><textarea id="bio" placeholder="Βιογραφικό">${esc(p.bio)}</textarea><label><input id="dm" type="checkbox" style="width:auto" ${p.dm_followed_only?'checked':''}> Μηνύματα μόνο από όσους ακολουθώ</label><br><button class="main" onclick="save()">Αποθήκευση</button></div>`)}
+async function save(){ok(await db.from('profiles').update({bio:$('bio').value,dm_followed_only:$('dm').checked}).eq('id',me));alert('Αποθηκεύτηκε')}
+start();
+</script></body></html>
